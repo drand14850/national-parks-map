@@ -6,9 +6,22 @@ let sb, user = null, map_ = { title: '' }, people = [], been = new Set(), trips 
 const map=$('map'),MW=975,MH=632,MAXZ=14;
 let W=0,H=0,z=1,cx=MW/2,cy=MH/2,over=null,match=null,anim=0;
 const base=()=>Math.min(W/MW,H/MH)*.97,at=id=>{const k=base()*z;return[(XY[id][0]-cx)*k+W/2,(XY[id][1]-cy)*k+H/2]};
-$('marks').innerHTML=P.map(p=>`<g class="m" data-m="${p.id}"><path class="t" data-t="${p.id}" d="M0-50 11-32H6L16-17H9L20 0H3V7H-3V0H-20L-9-17H-16L-6-32H-11Z"/><text></text></g>`).join('');
+$('marks').innerHTML=P.map(p=>`<g class="m" data-m="${p.id}"><path class="lead"/><path class="t" data-t="${p.id}" d="M0-50 11-32H6L16-17H9L20 0H3V7H-3V0H-20L-9-17H-16L-6-32H-11Z"/><text></text></g>`).join('');
 const marks=Object.fromEntries([...document.querySelectorAll('[data-m]')].map(g=>[g.dataset.m,g]));
 const pen=document.createElement('canvas').getContext('2d'),wide={};
+const pt={};
+// Visited trees that would cover each other are nudged apart; a line leads back to where the park really is
+function spread(size){
+  const a=P.filter(p=>been.has(p.id)).map(p=>({id:p.id,x:pt[p.id][0],y:pt[p.id][1]})),gx=27*size,gy=33*size;
+  if(a.length>40)return;
+  for(let n=0;n<60;n++){let hit=false;
+    for(let i=0;i<a.length;i++)for(let j=i+1;j<a.length;j++){
+      let dx=(a[j].x-a[i].x)/gx,dy=(a[j].y-a[i].y)/gy,d=Math.hypot(dx,dy);if(d>=.99)continue;hit=true;
+      if(d<.01){dx=1;dy=0;d=1}
+      const f=(1-Math.min(d,1)+.02)/2/d;a[i].x-=dx*f*gx;a[i].y-=dy*f*gy;a[j].x+=dx*f*gx;a[j].y+=dy*f*gy}
+    if(!hit)break}
+  a.forEach(p=>pt[p.id]=[p.x,p.y]);
+}
 function draw(){
   if(!W)return;
   z=Math.max(1,Math.min(MAXZ,z));
@@ -16,25 +29,30 @@ function draw(){
   cx=Math.max(hw,Math.min(MW-hw,cx));cy=Math.max(hh,Math.min(MH-hh,cy));
   $('geo').setAttribute('transform',`translate(${W/2-cx*k} ${H/2-cy*k}) scale(${k})`);
   map.classList.toggle('in',z>1.01);$('zo').disabled=$('zr').disabled=z<1.01;$('zi').disabled=z>MAXZ-.01;
-  const size=(W<640?.72:1)*Math.min(1.35,1+Math.log2(z)*.12),taken=[],pt={};
+  // Visited parks are big and in front, the rest small and faint, so on a phone the visited ones stand out
+  const phone=W<640,size=(phone?.95:1.1)*Math.min(1.3,1+Math.log2(z)*.1),rest=(phone?.6:.85)*Math.min(1.7,1+Math.log2(z)*.25),taken=[];
   pen.font='600 13px "Source Sans 3",system-ui,sans-serif';
-  for(const p of P){const[x,y]=pt[p.id]=at(p.id),h=(been.has(p.id)?31:18)*size;marks[p.id].setAttribute('transform',`translate(${x} ${y})`);marks[p.id].firstChild.style.scale=size;
-    marks[p.id].classList.toggle('dim',!!match&&!match.has(p.id));marks[p.id].classList.toggle('hot',over===p.id);taken.push([x-h*.35,y-h,x+h*.35,y+2,p.id])}
+  for(const p of P)pt[p.id]=at(p.id);
+  spread(size);
+  for(const p of P){const[x,y]=pt[p.id],on=been.has(p.id),h=on?31*size:18*rest,m=marks[p.id],[tx,ty]=at(p.id),far=Math.hypot(x-tx,y-ty)>4;
+    m.setAttribute('transform',`translate(${x} ${y})`);m.children[1].style.scale=on?size:rest;
+    m.firstChild.setAttribute('d',far?`M0 0L${tx-x} ${ty-y}`:'');
+    m.classList.toggle('dim',!!match&&!match.has(p.id));m.classList.toggle('hot',over===p.id);m.classList.toggle('been',on);taken.push([x-h*.35,y-h,x+h*.35,y+2,p.id])}
   // Name as many parks as fit without overlapping: hovered first, then visited
-  const rank=p=>over===p.id?0:been.has(p.id)?1:2,phone=W<640&&z<1.6;
+  const rank=p=>over===p.id?0:been.has(p.id)?1:2,quiet=phone&&z<1.6;
   [...P].sort((a,b)=>rank(a)-rank(b)).forEach(p=>{
-    const t=marks[p.id].lastChild,[x,y]=pt[p.id],h=(been.has(p.id)?31:18)*size,w=(wide[p.id]??=pen.measureText(p.name).width+4)*(over===p.id?1.2:1);
+    const t=marks[p.id].lastChild,[x,y]=pt[p.id],h=been.has(p.id)?31*size:18*rest,w=(wide[p.id]??=pen.measureText(p.name).width+4)*(over===p.id?1.2:1);
     t.textContent='';
-    if(x<0||y<0||x>W||y>H||match&&!match.has(p.id)||phone&&rank(p)===2)return;
-    for(const[dx,dy]of[[h*.4+3,-h*.25],[-w-h*.4+1,-h*.25],[-w/2,14],[-w/2,-h-4]]){
+    if(x<0||y<0||x>W||y>H||match&&!match.has(p.id)||quiet&&rank(p)===2)return;
+    for(const[dx,dy]of[[h*.4+3,-h*.25],[-w-h*.4+1,-h*.25],[-w/2,14],[-w/2,-h-4],[h*.3+2,-h*.8],[-w-h*.3,-h*.8],[h*.2,12],[-w-h*.2+4,12]]){
       const q=[x+dx,y+dy-11,x+dx+w,y+dy+4];
       if(q[0]<2||q[2]>W-2||q[1]<2||q[3]>H-1)continue;
-      if(over!==p.id&&taken.some(o=>o[4]!==p.id&&q[0]<o[2]&&q[2]>o[0]&&q[1]<o[3]&&q[3]>o[1]))continue;
+      if(over!==p.id&&taken.some(o=>o[4]!==p.id&&!(rank(p)===1&&o[4]&&!been.has(o[4]))&&q[0]<o[2]&&q[2]>o[0]&&q[1]<o[3]&&q[3]>o[1]))continue;
       t.setAttribute('x',dx);t.setAttribute('y',dy);t.textContent=p.name;taken.push(q);return}
   });
 }
 // Southern trees sit in front; the hovered one on top of all
-[...P].sort((a,b)=>XY[a.id][1]-XY[b.id][1]).forEach(p=>$('marks').append(marks[p.id]));
+const stack=()=>[...P].sort((a,b)=>been.has(a.id)-been.has(b.id)||XY[a.id][1]-XY[b.id][1]).forEach(p=>$('marks').append(marks[p.id]));
 function fly(nz,nx,ny){
   cancelAnimationFrame(anim);nz=Math.max(1,Math.min(MAXZ,nz));
   if(matchMedia('(prefers-reduced-motion:reduce)').matches){z=nz;cx=nx;cy=ny;draw();return}
@@ -43,7 +61,7 @@ function fly(nz,nx,ny){
 }
 // Zoom while keeping the point under the pointer where it is
 function zoomAt(nz,x,y){nz=Math.max(1,Math.min(MAXZ,nz));const k=base()*z,n=base()*nz,mx=cx+(x-W/2)/k,my=cy+(y-H/2)/k;z=nz;cx=mx-(x-W/2)/n;cy=my-(y-H/2)/n;draw()}
-const near=(x,y,d)=>P.filter(p=>!match||match.has(p.id)).map(p=>{const[a,b]=at(p.id);return[Math.hypot(x-a,y-b+9),p.id]}).filter(n=>n[0]<d).sort((a,b)=>a[0]-b[0]);
+const near=(x,y,d)=>P.filter(p=>!match||match.has(p.id)).map(p=>{const[a,b]=pt[p.id];return[Math.hypot(x-a,y-b+9),p.id]}).filter(n=>n[0]<d).sort((a,b)=>a[0]-b[0]);
 const spot=e=>{const b=map.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]};
 const hover=id=>{if(over===id)return;over=id;map.classList.toggle('hit',!!id);if(id)$('marks').append(marks[id]);draw()};
 const fingers=new Map();let moved=0,down=null,kind='mouse';
@@ -68,7 +86,9 @@ map.addEventListener('click',e=>{
   if(moved>8)return;
   const touch=kind!=='mouse',c=near(...spot(e),touch?30:24);if(!c.length)return;
   // A tap that could mean several parks zooms in on them instead
-  if(touch&&c.length>1&&c[1][0]-c[0][0]<16&&z<MAXZ-.01){
+  // A tap right on a visited park's tree always opens it
+  const sure=been.has(c[0][1])&&c[0][0]<15&&!(c[1]&&been.has(c[1][1])&&c[1][0]-c[0][0]<5);
+  if(touch&&!sure&&c.length>1&&c[1][0]-c[0][0]<16&&z<MAXZ-.01){
     const a=c.map(n=>XY[n[1]]),xs=a.map(p=>p[0]),ys=a.map(p=>p[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
     fly(Math.max(z*1.8,Math.min(W*.6/(x1-x0+.1),H*.55/(y1-y0+.1))/base()),(x0+x1)/2,(y0+y1)/2);return}
   show(c[0][1]);
@@ -109,6 +129,7 @@ const MON = 'January February March April May June July August September October
 const when = (t) => (t.m ? MON[t.m - 1].slice(0, 3) + ' ' : '') + t.y;
 const parkName = (id) => P.find((p) => p.id === id).name;
 
+let stacked = null;
 function paint() {
   $('n').textContent = been.size;
   for (const e of document.querySelectorAll('[data-t]')) {
@@ -126,6 +147,8 @@ function paint() {
     const a = P.filter((p) => p.states.includes(e.dataset.s));
     e.textContent = `${a.filter((p) => been.has(p.id)).length} of ${a.length}`;
   }
+  const order = [...been].sort().join();
+  if (order !== stacked) { stacked = order; stack(); }
   if (open) $('dlg').classList.toggle('todo', !been.has(open));
   draw();
 }
