@@ -18,12 +18,13 @@
 <form id="gate" class="out">
 <h2 id="gh">Create your map</h2>
 <p class="g-up">Mark the national parks you’ve been to, with who went, when, and your photos. Your map is private unless you share it.</p>
-<label class="field g-email">Email<input id="email" type="email" autocomplete="email" required></label>
-<label class="field g-pw">Password<input id="pw" type="password" autocomplete="new-password" required></label>
+<label class="field">Username<input id="un" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+<label class="field g-rc">Recovery code<input id="rc" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX"></label>
+<label class="field"><span id="pwl">Password</span><input id="pw" type="password" autocomplete="new-password" required></label>
 <button id="g-go" class="solid">Create account</button>
 <p id="g-msg" role="status"></p>
-<p class="fine g-up">For people 13 and older. We store your email and the names, dates and photos you add. You can delete it all from your account at any time.</p>
-<div class="alts"><button type="button" class="link g-up" data-to="in">I already have an account</button><button type="button" class="link g-back" data-to="in">Back to sign in</button><button type="button" class="link g-in" data-to="up">Create an account</button><button type="button" class="link g-in" data-to="forgot">Forgot password?</button></div>
+<p class="fine g-up">For people 13 and older. No email needed. We store your username and the names, dates and photos you add. You can delete it all from your account at any time.</p>
+<div class="alts"><button type="button" class="link g-up" data-to="in">I already have an account</button><button type="button" class="link g-back" data-to="in">Back to sign in</button><button type="button" class="link g-in" data-to="up">Create an account</button><button type="button" class="link g-in" data-to="recover">Forgot password?</button></div>
 </form>
 <div class="bar in"><input id="q" type="search" placeholder="Find a park or state" aria-label="Find a park or state">
 <fieldset id="show" aria-label="Which parks to show"><label><input type="radio" name="show" id="s-all" value="all" checked><span>All</span></label><label><input type="radio" name="show" value="been"><span>Visited</span></label><label><input type="radio" name="show" value="todo"><span>Not yet</span></label></fieldset>
@@ -56,9 +57,16 @@
 
 <dialog id="adlg" class="small" aria-labelledby="ah"><div class="dh"><div><h2 id="ah">Account</h2><p id="a-email"></p></div><button class="btn shut" type="button">Close</button></div>
 <div class="in2"><div><button id="a-out" class="solid" type="button">Sign out</button></div>
+<div><button id="a-code" class="link" type="button">Get a new recovery code</button></div>
 <div><button id="a-ask" class="link" type="button">Delete my account</button></div>
 <form id="a-del" class="in2" style="padding:0" hidden><p>This permanently deletes your map, dates, people and photos. Type <b>delete</b> to confirm.</p><div class="rowy"><input id="a-word" class="wordy" aria-label="Type delete to confirm" autocomplete="off"><button id="a-go" class="solid red">Delete everything</button></div></form>
 <p id="a-msg" role="status"></p></div></dialog>
+
+<dialog id="cdlg" class="small" aria-labelledby="ch"><div class="dh"><div><h2 id="ch">Save your recovery code</h2><p id="c-name"></p></div></div>
+<div class="in2"><p>If you forget your password, this code is the only way back into your map. We can’t show it again, and it replaces any code you had before.</p>
+<div class="rowy"><input id="c-code" class="wordy codey" readonly aria-label="Recovery code"><button id="c-copy" class="solid" type="button">Copy</button></div>
+<label class="check"><input id="c-ok" type="checkbox"><span>I’ve saved it somewhere safe</span></label>
+<div><button id="c-done" class="solid" type="button" disabled>Continue</button></div><p id="c-msg" role="status"></p></div></dialog>
 
 <script src="/vendor/supabase-2.121.0.js"></script>
 <script src="/config.js"></script>

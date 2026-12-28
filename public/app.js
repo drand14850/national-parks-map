@@ -1,7 +1,6 @@
 const $ = (i) => document.getElementById(i);
 const say = (t) => { $('msg').textContent = t; };
 let sb, user = null, map_ = { title: '' }, people = [], been = new Set(), trips = new Map(), photos = new Map(), open = null;
-let recovering = /type=recovery/.test(location.hash);
 
 // ---- The map: drawing, zooming and clicking
 const map=$('map'),MW=975,MH=632,MAXZ=14;
@@ -233,7 +232,7 @@ for (const i of ['q', 'show', 'by']) $(i).addEventListener('input', list);
 // ---- One park's panel
 const note = (t) => { $('dmsg').textContent = t; };
 function show(id) {
-  if (mode() === 'out') { say('Create an account to start your own map.'); $('email').focus(); return; }
+  if (mode() === 'out') { say('Create an account to start your own map.'); $('un').focus(); return; }
   const p = P.find((p) => p.id === id);
   open = id;
   $('dn').textContent = p.name; $('ds').textContent = p.st; $('dv').dataset.p = id;
@@ -247,6 +246,7 @@ function panel() { if (open) { dates(); gallery(); } }
 $('list').addEventListener('click', (e) => { const b = e.target.closest('[data-f]'); if (b) show(b.dataset.f); });
 $('dlg').addEventListener('close', () => { open = null; });
 for (const d of document.querySelectorAll('dialog')) {
+  if (d.id === 'cdlg') continue; // closes only once the code is saved
   d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
   d.querySelector('.shut').onclick = () => d.close();
 }
@@ -463,7 +463,7 @@ $('s-copy').onclick = async () => {
 };
 
 // ---- Account
-$('b-account').onclick = () => { $('a-email').textContent = user.email; $('a-del').hidden = true; $('a-msg').textContent = ''; $('a-word').value = ''; $('adlg').showModal(); };
+$('b-account').onclick = () => { $('a-email').textContent = shownName(); $('a-code').hidden = shownName() === user.email; $('a-del').hidden = true; $('a-msg').textContent = ''; $('a-word').value = ''; $('adlg').showModal(); };
 $('a-out').onclick = async () => { await Promise.all([queue, uploads]); await sb.auth.signOut({ scope: 'local' }); };
 $('a-ask').onclick = () => { $('a-del').hidden = false; $('a-word').focus(); };
 $('a-del').addEventListener('submit', async (e) => {
@@ -481,45 +481,54 @@ $('a-del').addEventListener('submit', async (e) => {
   $('a-go').disabled = false;
 });
 
-// ---- Signing in
+// ---- Signing in, with a username and password. Supabase wants an email for every login, so each username
+// gets a placeholder that can never receive mail. The `account` Edge Function builds the same one
+const login = (name) => (name.includes('@') ? name : name.toLowerCase() + '@users.parks.invalid');
+const shownName = () => user.email.replace(/@users\.parks\.invalid$/, '');
 const GATE = {
-  up: ['Create your map', 'Create account', 'new-password'],
-  in: ['Sign in', 'Sign in', 'current-password'],
-  forgot: ['Reset your password', 'Email me a link', ''],
-  fresh: ['Choose a new password', 'Save password', 'new-password'],
+  up: ['Create your map', 'Create account', 'Password', 'new-password'],
+  in: ['Sign in', 'Sign in', 'Password', 'current-password'],
+  recover: ['Reset your password', 'Set new password', 'New password', 'new-password'],
 };
 let step = 'up';
 function gate(s, text = '') {
   step = s;
-  const [head, go, auto] = GATE[s];
+  const [head, go, label, auto] = GATE[s];
   document.body.dataset.gate = s;
-  $('gh').textContent = head; $('g-go').textContent = go; $('g-msg').textContent = text;
-  $('pw').autocomplete = auto; $('pw').required = s !== 'forgot'; $('email').required = s !== 'fresh';
-  $('pw').value = '';
+  $('gh').textContent = head; $('g-go').textContent = go; $('pwl').textContent = label; $('g-msg').textContent = text;
+  $('pw').autocomplete = auto; $('pw').value = ''; $('rc').value = ''; $('rc').required = s === 'recover';
 }
 for (const b of document.querySelectorAll('[data-to]')) b.onclick = () => gate(b.dataset.to);
 const WHY = {
-  invalid_credentials: 'That email and password don’t match.',
-  email_not_confirmed: 'Open the link in the email we sent you first, then sign in.',
-  user_already_exists: 'There’s already an account with that email. Sign in instead.',
-  same_password: 'That’s already your password.',
-  over_email_send_rate_limit: 'Too many emails have gone out just now. Try again in an hour.',
+  invalid_credentials: 'That username and password don’t match.',
   over_request_rate_limit: 'Too many tries. Wait a few minutes.',
-  email_address_invalid: 'That email address doesn’t look right.',
-  signup_disabled: 'New accounts are closed right now.',
+  taken: 'That username is taken. Try another.',
+  bad_username: 'Usernames are 3 to 20 characters: letters, numbers, - or _.',
+  bad_password: 'Passwords need 8 to 72 characters.',
+  no_match: 'That username and recovery code don’t match.',
+  too_many: 'Too many tries. Wait an hour and try again.',
 };
+async function account(body, token) {
+  const r = await fetch(CONFIG.url + '/functions/v1/account', {
+    method: 'POST',
+    headers: { apikey: CONFIG.key, 'Content-Type': 'application/json', ...(token && { Authorization: 'Bearer ' + token }) },
+    body: JSON.stringify(body),
+  });
+  const d = await r.json();
+  if (!r.ok) throw { code: d.error, message: d.message };
+  return d.code;
+}
 $('gate').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const email = $('email').value.trim(), password = $('pw').value, s = step;
-  if (s !== 'forgot' && s !== 'in' && password.length < 8) { $('g-msg').textContent = 'Use at least 8 characters for the password.'; return; }
+  const name = $('un').value.trim(), password = $('pw').value, s = step;
+  if (s !== 'in' && !/^[\w-]{3,20}$/.test(name)) { $('g-msg').textContent = WHY.bad_username; return; }
+  if (s !== 'in' && password.length < 8) { $('g-msg').textContent = WHY.bad_password; return; }
   $('g-go').disabled = true; $('g-msg').textContent = 'One moment…';
   try {
-    if (s === 'up') {
-      const d = must(await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin } }));
-      if (!d.session) gate('in', `Check ${email} for a link to confirm your account. Then you can sign in here.`);
-    } else if (s === 'in') must(await sb.auth.signInWithPassword({ email, password }));
-    else if (s === 'forgot') { must(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin })); gate('in', `If ${email} has an account, a reset link is on its way.`); }
-    else { must(await sb.auth.updateUser({ password })); recovering = false; await enter((await sb.auth.getUser()).data.user, true); }
+    if (s !== 'in') showCode(await account({ action: s === 'up' ? 'signup' : 'recover', username: name, password, code: $('rc').value }), name.toLowerCase());
+    const { error } = await sb.auth.signInWithPassword({ email: login(name), password });
+    if (error) { if (s !== 'in') gate('in', 'Now sign in with your username and password.'); throw error; }
+    if (s === 'recover') await sb.auth.signOut({ scope: 'others' }); // anyone still signed in elsewhere is signed out
   } catch (e) {
     console.error(e);
     $('g-msg').textContent = WHY[e.code] || (e.code === 'weak_password' ? e.message : 'That didn’t work. Check your connection and try again.');
@@ -527,15 +536,36 @@ $('gate').addEventListener('submit', async (e) => {
   $('g-go').disabled = false;
 });
 
-async function enter(u, force) {
-  if (recovering) { document.body.dataset.mode = 'out'; gate('fresh'); return; }
-  if (!force && user?.id === u.id) return;
+// The recovery code is shown once; only its hash is kept. Setting up people waits until it has been saved
+let afterCode = null;
+function showCode(code, name) {
+  $('c-name').textContent = name; $('c-code').value = code; $('c-msg').textContent = ''; $('c-ok').checked = false; $('c-done').disabled = true;
+  if (!$('cdlg').open) $('cdlg').showModal();
+}
+$('cdlg').addEventListener('cancel', (e) => e.preventDefault());
+$('c-ok').onchange = () => { $('c-done').disabled = !$('c-ok').checked; };
+$('c-done').onclick = () => { $('cdlg').close(); $('c-code').value = ''; const f = afterCode; afterCode = null; f?.(); };
+$('c-copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(`National parks map (${location.host})\nUsername: ${$('c-name').textContent}\nRecovery code: ${$('c-code').value}`); $('c-msg').textContent = 'Copied. Paste it somewhere safe.'; }
+  catch { $('c-code').select(); $('c-msg').textContent = 'Press Ctrl+C or ⌘C to copy.'; }
+};
+$('a-code').onclick = async () => {
+  $('a-code').disabled = true; $('a-msg').textContent = 'One moment…';
+  try {
+    const { data } = await sb.auth.getSession(), code = await account({ action: 'newcode' }, data.session.access_token);
+    $('adlg').close(); showCode(code, shownName());
+  } catch (e) { console.error(e); $('a-msg').textContent = 'That didn’t work. Please try again.'; }
+  $('a-code').disabled = false;
+};
+
+async function enter(u) {
+  if (user?.id === u.id) return;
   user = u;
   say('Loading your map…');
   try {
     const fresh = await load();
     if (!waiting) say('Click a park on the map, or tick it below. It saves by itself.');
-    if (fresh || (!people.length && !been.size)) openPeople(true);
+    if (fresh || (!people.length && !been.size)) { if ($('cdlg').open) afterCode = () => openPeople(true); else openPeople(true); }
   } catch (e) {
     console.error(e); user = null;
     document.body.dataset.mode = 'out';
@@ -569,14 +599,13 @@ const ro = new ResizeObserver(() => { W = map.clientWidth; H = map.clientHeight;
 ro.observe(map);
 document.fonts?.ready.then(() => { for (const k in wide) delete wide[k]; draw(); });
 leave();
-gate(recovering ? 'fresh' : 'up');
+gate('up');
 const token = location.pathname.match(/^\/m\/([\w-]{22})\/?$/)?.[1];
 if (token) visit(token);
 else {
   sb = supabase.createClient(CONFIG.url, CONFIG.key);
   // Supabase calls made inside this callback can lock up, so they wait until it has returned
-  sb.auth.onAuthStateChange((event, session) => setTimeout(() => {
-    if (event === 'PASSWORD_RECOVERY') recovering = true;
+  sb.auth.onAuthStateChange((_, session) => setTimeout(() => {
     if (session) enter(session.user); else if (user) { leave(); gate('in'); }
   }));
   // Coming back to the tab picks up changes made on another device

@@ -128,3 +128,33 @@ create policy "own photos: add" on storage.objects for insert to authenticated
   with check (bucket_id = 'photos' and private.owns_photo_path(name) and private.photo_room(name));
 create policy "own photos: remove" on storage.objects for delete to authenticated
   using (bucket_id = 'photos' and private.owns_photo_path(name));
+
+-- Usernames and hashed recovery codes. Only the `account` Edge Function can reach these tables
+create table public.recovery (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  username text not null unique check (username ~ '^[a-z0-9_-]{3,20}$'),
+  code_hash text not null
+);
+create table public.attempts (
+  kind text not null,
+  at timestamptz not null default now()
+);
+create index on public.attempts (kind, at);
+alter table public.recovery enable row level security;
+alter table public.attempts enable row level security;
+revoke all on public.recovery, public.attempts from anon, authenticated;
+grant select, insert, update on public.recovery to service_role;
+grant select, insert, delete on public.attempts to service_role;
+
+-- True, and counted, while fewer than `most` tries of this kind were made in the past hour
+create function public.allow_attempt(k text, most integer) returns boolean
+language plpgsql set search_path = '' as $$
+begin
+  perform pg_advisory_xact_lock(hashtext(k));
+  delete from public.attempts where at < now() - interval '1 hour';
+  if (select count(*) from public.attempts where kind = k) >= most then return false; end if;
+  insert into public.attempts (kind) values (k);
+  return true;
+end $$;
+revoke execute on function public.allow_attempt(text, integer) from public, anon, authenticated;
+grant execute on function public.allow_attempt(text, integer) to service_role;

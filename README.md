@@ -4,12 +4,12 @@ A site where anyone can make an account, list the people they travel with, and t
 
 - `public/`: the site. Plain files, no build step, hosted on Vercel. Pushing to `main` deploys it.
 - `supabase/schema.sql`: the database, its access rules and private photo storage. Already applied to the live project; run it only to set up a new one.
-- `supabase/functions/`: two Edge Functions, `share` (view-only links) and `delete-account`. Both are deployed with JWT verification off because they do their own checks.
+- `supabase/functions/`: three Edge Functions: `account` (sign-up and recovery codes), `share` (view-only links) and `delete-account`. All are deployed with JWT verification off because they do their own checks.
 - `public/config.js`: the Supabase address and publishable key, which are meant to be public. No secret key belongs in this repo.
 
-## Email
+## Accounts
 
-Supabase's built-in email reaches only members of the Supabase team, 2 messages an hour. Before anyone else signs up, connect an email service under Authentication, Emails, SMTP Settings. That needs a domain you own. After adding a domain, update the Site URL and redirect URLs under Authentication, URL Configuration.
+People sign up with a username and password, no email. The `account` function creates the login with a placeholder address (`name@users.parks.invalid`) and returns a recovery code, which is the only way to reset a forgotten password. Only a hash of the code is stored. Someone who loses both can't get back in. Sign-ups are limited to 10 an hour per address and 200 an hour in all.
 
 ## Good to know
 
